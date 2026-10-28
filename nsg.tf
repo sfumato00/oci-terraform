@@ -162,3 +162,46 @@ resource "oci_core_network_security_group_security_rule" "mud_upstream_egress" {
     }
   }
 }
+
+# ── Tailscale exit node (opt-in per instance) ───────────────────────────────
+
+resource "oci_core_network_security_group" "exit_node" {
+  count = length(var.exit_node_instance_numbers) > 0 ? 1 : 0
+
+  compartment_id = var.compartment_ocid
+  vcn_id         = oci_core_vcn.main.id
+  display_name   = "${var.project_tag}-exit-node-nsg"
+
+  freeform_tags = local.common_tags
+}
+
+# Exit nodes forward arbitrary client traffic, so egress cannot stay port-scoped.
+resource "oci_core_network_security_group_security_rule" "exit_node_egress_all" {
+  count = length(oci_core_network_security_group.exit_node)
+
+  network_security_group_id = oci_core_network_security_group.exit_node[0].id
+  direction                 = "EGRESS"
+  protocol                  = "all"
+
+  destination      = "0.0.0.0/0"
+  destination_type = "CIDR_BLOCK"
+}
+
+# WireGuard listener so peers behind NAT can reach the node directly instead of via DERP.
+resource "oci_core_network_security_group_security_rule" "exit_node_ingress_wireguard" {
+  count = length(oci_core_network_security_group.exit_node)
+
+  network_security_group_id = oci_core_network_security_group.exit_node[0].id
+  direction                 = "INGRESS"
+  protocol                  = "17" # UDP
+
+  source      = "0.0.0.0/0"
+  source_type = "CIDR_BLOCK"
+
+  udp_options {
+    destination_port_range {
+      min = 41641
+      max = 41641
+    }
+  }
+}

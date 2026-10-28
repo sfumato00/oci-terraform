@@ -126,6 +126,20 @@ variable "instance_numbers" {
   }
 }
 
+variable "exit_node_instance_numbers" {
+  description = "mud-proxy numeric suffixes that also act as Tailscale exit nodes. Each gets the exit-node NSG (all egress, UDP 41641 ingress) in addition to the shared NSG. Empty keeps every instance on the shared NSG only."
+  type        = list(number)
+  default     = []
+
+  validation {
+    condition = (
+      length(distinct(var.exit_node_instance_numbers)) == length(var.exit_node_instance_numbers) &&
+      alltrue([for n in var.exit_node_instance_numbers : n >= 1 && n <= 4])
+    )
+    error_message = "exit_node_instance_numbers must contain unique values between 1 and 4."
+  }
+}
+
 variable "ocpu_per_instance" {
   description = "OCPU count per A1 Flex instance."
   type        = number

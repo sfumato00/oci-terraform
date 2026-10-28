@@ -72,7 +72,10 @@ resource "oci_core_instance" "mud_proxy" {
     hostname_label   = local.instance_names[each.key]
     private_ip       = local.instance_ips[each.key]
     assign_public_ip = true
-    nsg_ids          = [oci_core_network_security_group.instances.id]
+    nsg_ids = concat(
+      [oci_core_network_security_group.instances.id],
+      contains(var.exit_node_instance_numbers, each.value) ? oci_core_network_security_group.exit_node[*].id : []
+    )
   }
 
   metadata = {
@@ -101,6 +104,10 @@ resource "oci_core_instance" "mud_proxy" {
     precondition {
       condition     = length(local.instance_numbers) * var.boot_volume_gb <= 200
       error_message = "Total storage (active instance count x boot_volume_gb) exceeds the Always Free block volume limit of 200 GB."
+    }
+    precondition {
+      condition     = alltrue([for n in var.exit_node_instance_numbers : contains(local.instance_numbers, n)])
+      error_message = "Every exit_node_instance_numbers entry must be a managed instance number."
     }
   }
 }

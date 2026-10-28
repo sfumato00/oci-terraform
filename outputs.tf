@@ -75,3 +75,8 @@ output "proxy_test_commands" {
     ])
   }
 }
+
+output "exit_node_names" {
+  description = "mud-proxy instances attached to the Tailscale exit-node NSG."
+  value       = [for n in var.exit_node_instance_numbers : local.instance_names[tostring(n)]]
+}
