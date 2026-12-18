@@ -40,13 +40,16 @@ Each `nginx_reverse_proxies` entry must include:
 - `upstream_ip`
 - `upstream_port`
 
-The stack currently uses these Always Free compute defaults:
+The stack supports both the legacy 4-node proxy layout and the consolidated 1-node Always Free bot host + Tailscale exit node layout (strictly `<= 4 OCPU / 24 GB RAM / 200 GB boot volume`):
 
-- `instance_count = 4`
-- `ocpu_per_instance = 1`
-- `memory_gb_per_instance = 6`
-- `boot_volume_gb = 50`
-- `availability_domain_strategy = "spread"`
+- Consolidated 1-node layout (`mud-proxy-04` / `oci-kr-exit-04`):
+  - `instance_numbers = [4]`
+  - `exit_node_instance_numbers = [4]`
+  - `ocpu_per_instance = 4`
+  - `memory_gb_per_instance = 24`
+  - `boot_volume_gb = 200`
+  - `nginx_reverse_proxies = []` (removes legacy `:8888/:8868/:8828` proxy NSG rules while keeping `exit_node` NSG `EGRESS all` + `UDP 41641` and `ssh_ingress`)
+- Note: `metadata["user_data"]` and `source_details[0].boot_volume_size_in_gbs` are in `lifecycle.ignore_changes` on `oci_core_instance.mud_proxy` so toggling `nginx_reverse_proxies` or resizing boot volume via `oci bv boot-volume update` + `growpart`/`resize2fs` does not ForceNew-replace the instance.
 
 If the workstation public IP changed, get the current IP:
 
@@ -106,14 +109,22 @@ If backend config did not change, this is enough:
 terraform init
 ```
 
-## 6. Validate And Plan
+## 6. Guarded Validate, Plan & Apply (`tf-op`)
 
-Run format, validation, and plan checks from the repository root:
+Prefer the repo-local `tf-op` wrapper over raw `terraform apply`/`destroy`:
 
 ```bash
-terraform fmt -check -diff
-terraform validate
-terraform plan -var-file=terraform.tfvars
+terraform fmt -check -diff -recursive
+terraform validate -no-color
+bash -n .codex/skills/tf-op/scripts/tf_runner.sh
+bash .codex/skills/tf-op/tests/tf_runner_test.sh
+
+bash .codex/skills/tf-op/scripts/tf_runner.sh init --repo . --workspace default
+bash .codex/skills/tf-op/scripts/tf_runner.sh plan --repo . --workspace default
+# Review the returned plan_id and redacted review.txt, then apply the exact plan:
+bash .codex/skills/tf-op/scripts/tf_runner.sh apply \
+  --repo . --workspace default \
+  --plan-id "$PLAN_ID" --approve "$PLAN_ID" [--allow-destructive "$PLAN_ID"]
 ```
 
 Before applying, confirm these guardrails:
@@ -122,24 +133,7 @@ Before applying, confirm these guardrails:
 - Total A1 OCPUs are `<= 4`.
 - Total A1 memory is `<= 24 GB`.
 - Total boot volume storage is `<= 200 GB`.
-
-## 7. Apply
-
-After reviewing the plan, apply the root stack:
-
-```bash
-terraform apply -var-file=terraform.tfvars
-```
-
-## 8. Shortcut
-
-```bash
-terraform init -migrate-state
-terraform fmt -check -diff
-terraform validate
-terraform plan -var-file=terraform.tfvars -out tfplan.bin
-terraform apply "tfplan.bin"
-```
+- `oci_core_instance.mud_proxy["4"]` has `replace = 0` so Tailscale exit-node state (`/var/lib/tailscale`) and SSH host keys remain intact.
 
 ## 8. Graceful Destroy
 

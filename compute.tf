@@ -89,6 +89,7 @@ resource "oci_core_instance" "mud_proxy" {
   lifecycle {
     ignore_changes = [
       launch_options[0].is_pv_encryption_in_transit_enabled,
+      metadata["user_data"],
       source_details[0].boot_volume_size_in_gbs,
       source_details[0].source_id,
     ]

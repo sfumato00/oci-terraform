@@ -57,7 +57,7 @@ variable "public_subnet_cidr" {
 # ── NSG / access control ────────────────────────────────────────────────────
 
 variable "allowed_source_cidrs" {
-  description = "CIDRs allowed to reach SSH and MUD proxy ports. Required; no default."
+  description = "CIDRs allowed to reach public SSH (and optional legacy MUD proxy ports when nginx_reverse_proxies is non-empty). Required; no default."
   type        = list(string)
 
   validation {
@@ -67,7 +67,7 @@ variable "allowed_source_cidrs" {
 }
 
 variable "nginx_reverse_proxies" {
-  description = "Explicit list of TCP proxy mappings. Each entry binds one listen port to one upstream."
+  description = "Explicit list of legacy Nginx TCP proxy mappings. Leave empty ([]) when Nginx stream proxying is retired (e.g. consolidated 1-node bot host + Tailscale exit node)."
   type = list(object({
     listen_port   = number
     upstream_host = string
@@ -127,7 +127,7 @@ variable "instance_numbers" {
 }
 
 variable "exit_node_instance_numbers" {
-  description = "mud-proxy numeric suffixes that also act as Tailscale exit nodes. Each gets the exit-node NSG (all egress, UDP 41641 ingress) in addition to the shared NSG. Empty keeps every instance on the shared NSG only."
+  description = "mud-proxy numeric suffixes that act as Tailscale exit nodes (and consolidated bot host when paired with nginx_reverse_proxies = []). Each gets the exit-node NSG (all egress, UDP 41641 ingress) in addition to the shared NSG. Empty keeps every instance on the shared NSG only."
   type        = list(number)
   default     = []
 
@@ -141,9 +141,14 @@ variable "exit_node_instance_numbers" {
 }
 
 variable "ocpu_per_instance" {
-  description = "OCPU count per A1 Flex instance."
+  description = "OCPU count per A1 Flex instance (e.g. 1 × 4 nodes or 4 × 1 consolidated node; Always Free cap is 4 total OCPUs)."
   type        = number
   default     = 1
+
+  validation {
+    condition     = var.ocpu_per_instance >= 1 && (var.instance_numbers == null ? var.instance_count : length(var.instance_numbers)) * var.ocpu_per_instance <= 4
+    error_message = "Total OCPUs must be at least 1 per instance and must not exceed the Always Free limit of 4."
+  }
 }
 
 variable "memory_gb_per_instance" {
@@ -158,7 +163,7 @@ variable "memory_gb_per_instance" {
 }
 
 variable "boot_volume_gb" {
-  description = "Boot volume size in GB per instance (default 50 GB × 4 = 200 GB Always Free limit)."
+  description = "Boot volume size in GB per instance (default 50 GB × 4 or 200 GB × 1 consolidated node; Always Free cap is 200 GB total)."
   type        = number
   default     = 50
 
